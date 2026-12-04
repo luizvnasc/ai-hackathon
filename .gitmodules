@@ -1,4 +1,4 @@
 [submodule "apm"]
 	path = apm
-	url = https://github.com/luizvnasc/ai-hackathon-apm.git
+	url = https://assets.engine.capgemini.com/engine_lunascim/ticket-intelligence-agent.git
 	branch = main
