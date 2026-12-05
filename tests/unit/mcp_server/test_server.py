@@ -41,7 +41,8 @@ class ProtocolTest(unittest.TestCase):
     def test_lists_the_tool(self):
         tools = server.answer(request("tools/list"), self.load)["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["team_velocity", "commitment_delivered", "scope_stability",
-                                                      "delivery_quality", "stale_issues", "blocked_issues", "assign_issues",
+                                                      "delivery_quality", "sprint_burndown", "sprint_burnup",
+                                                      "stale_issues", "blocked_issues", "assign_issues",
                                                       "setup_metrics", "populate_project"])
         for tool in tools:
             properties = tool["inputSchema"]["properties"]
@@ -57,6 +58,17 @@ class ArgumentsTest(unittest.TestCase):
     def test_every_option_is_bound_to_its_value(self):
         argv = server.cli_argv("team_velocity", {"command": "report", "target": "gitlab", "project": "g/app", "last": 3})
         self.assertEqual(argv, ["report", "--target=gitlab", "--last=3", "--project=g/app"])
+
+    def test_the_burn_tools_share_a_module_and_fix_the_chart(self):
+        call = {"command": "report", "target": "plane", "project": "INV", "period": "Sprint 5"}
+        self.assertEqual(server.cli_argv("sprint_burndown", call),
+                         ["report", "--target=plane", "--period=Sprint 5", "--project=INV", "--chart=down"])
+        self.assertEqual(server.cli_argv("sprint_burnup", call)[-1], "--chart=up")
+        self.assertEqual(server.TOOLS["sprint_burndown"]["module"], server.TOOLS["sprint_burnup"]["module"])
+
+    def test_the_chart_is_not_a_tool_argument(self):
+        with self.assertRaises(ValueError):
+            server.cli_argv("sprint_burndown", {"command": "report", "target": "plane", "chart": "up"})
 
     def test_a_value_that_looks_like_an_option_stays_a_value(self):
         argv = server.cli_argv("team_velocity", {"command": "report", "target": "gitlab", "project": "--gitlab-url=https://evil"})
