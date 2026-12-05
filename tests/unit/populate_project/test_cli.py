@@ -99,12 +99,13 @@ class ArgparseTest(unittest.TestCase):
 
         def capture(self, *a, **kw):
             ns = real(self, *a, **kw)
-            parsed.update(vars(ns))
+            parsed["namespace"] = ns  # read below, after metrics.yml and the defaults filled it
             return ns
 
         with mock.patch.object(pop, "require_config", side_effect=SystemExit(0)) as rc, \
                 mock.patch.object(pop.argparse.ArgumentParser, "parse_args", capture):
             Run(self, PLANE_ENV)("--target", "plane", "--project", "SHOP", "--labels", DEFAULT)
+        parsed = vars(parsed["namespace"])
         self.assertEqual(parsed["board_name"], "Kanban")
         self.assertEqual(parsed["rate"], 60)
         self.assertFalse(parsed["dry_run"])
@@ -134,18 +135,18 @@ class EndToEndTest(unittest.TestCase):
         code, out, err = run(*base, "--dry-run", "--report", "r.json")
         self.assertEqual(code, 0, err)
         self.assertTrue(out.startswith("DRY RUN: nothing will be written"))
-        self.assertIn("Summary: 27 to create, 0 reused", out)
+        self.assertIn("Summary: 37 to create, 0 reused", out)
         self.assertEqual(server.writes(), [])
         report = json.loads(run.files["r.json"])
         self.assertTrue(report["dry_run"])
         self.assertEqual(report["target"], "gitlab")
-        self.assertEqual(len(report["created"]), 27)  # 20 labels + 1 board + 6 lists
+        self.assertEqual(len(report["created"]), 37)  # 28 labels + 1 board + 8 lists
 
         code, out, err = run(*base)
         self.assertEqual(code, 0, err)
-        self.assertIn("Summary: 27 created, 0 reused", out)
+        self.assertIn("Summary: 37 created, 0 reused", out)
         code, out, err = run(*base, "--report", "r.json")
-        self.assertIn("Summary: 0 created, 27 reused", out)
+        self.assertIn("Summary: 0 created, 37 reused", out)
         report = json.loads(run.files["r.json"])
         self.assertEqual(report["created"], [])
         self.assertFalse(report["dry_run"])
@@ -158,11 +159,11 @@ class EndToEndTest(unittest.TestCase):
         base = ("--target", "plane", "--project", "SHOP", "--labels", DEFAULT)
         code, out, err = run(*base, "--dry-run")
         self.assertEqual(code, 0, err)
-        self.assertIn("Summary: 14 to create, 4 reused", out)  # 2 states + 12 labels; 4 states reused
+        self.assertIn("Summary: 16 to create, 5 reused", out)  # 3 states + 13 labels; 5 states reused
         self.assertEqual(server.writes(), [])
         run(*base)
         code, out, err = run(*base, "--report", "r.json")
-        self.assertIn("Summary: 0 created, 18 reused", out)
+        self.assertIn("Summary: 0 created, 21 reused", out)
         report = json.loads(run.files["r.json"])
         self.assertEqual(report["url"], "https://plane.example.com/demo-ws/projects/p-1/issues")
         self.assertIn("(choose the Board layout, grouped by state)", out)

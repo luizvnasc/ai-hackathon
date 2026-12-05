@@ -124,12 +124,13 @@ class ArgparseTest(unittest.TestCase):
 
         def capture(self, *a, **kw):
             ns = real(self, *a, **kw)
-            parsed.update(vars(ns))
+            parsed["namespace"] = ns  # read below, after metrics.yml and the defaults filled it
             return ns
 
         with mock.patch.object(blk, "require_config", side_effect=SystemExit(0)) as rc, \
                 mock.patch.object(blk.argparse.ArgumentParser, "parse_args", capture):
             Run(self, PLANE_ENV)("report", "--target", "plane", "--project", "DEMO")
+        parsed = vars(parsed["namespace"])
         self.assertEqual(parsed["stale_days"], 30)
         self.assertEqual(parsed["format"], "md")
         self.assertEqual(parsed["rate"], 60)

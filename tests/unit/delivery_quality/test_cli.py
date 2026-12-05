@@ -182,7 +182,7 @@ class CommandsTest(unittest.TestCase):
     def test_not_configured(self):
         code, stdout, stderr = run(World(), "report", *project("plane"), environment={})
         self.assertEqual(code, 2)
-        self.assertIn("NOT CONFIGURED: missing PLANE_URL, PLANE_WORKSPACE, PLANE_API_KEY.", stderr)
+        self.assertIn("NOT CONFIGURED: missing PLANE_URL, PLANE_API_KEY.", stderr)
 
     def test_api_error_is_a_message_without_secrets(self):
         def refuse(method, url, headers, body=None):

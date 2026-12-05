@@ -99,6 +99,9 @@ ISSUES = [
 
 def fake_source(periods, issues, kind="cycle", seen=None):
     class Fake(cd.PlaneClient):
+        def use_full_path(self):
+            """Stands in for GitLab too: its project is already group/project."""
+
         def __init__(self, *args):
             self.args, self.kind, self.name = args, kind, "Demo (DEMO)"
 
@@ -162,7 +165,7 @@ class ArgparseTest(unittest.TestCase):
 
         def capture(self, *a, **kw):
             ns = real(self, *a, **kw)
-            parsed.update(vars(ns))
+            parsed["namespace"] = ns  # read below, after metrics.yml and the defaults filled it
             return ns
 
         def stop(**kw):
@@ -172,6 +175,7 @@ class ArgparseTest(unittest.TestCase):
         with mock.patch.object(cd, "require_config", side_effect=stop), \
                 mock.patch.object(cd.argparse.ArgumentParser, "parse_args", capture):
             Run(self, PLANE_ENV)("report", "--target", "plane", "--project", "DEMO")
+        parsed = vars(parsed["namespace"])
         self.assertEqual(parsed["last"], 6)
         self.assertEqual(parsed["unit"], "auto")
         self.assertEqual(parsed["grace_days"], 0)

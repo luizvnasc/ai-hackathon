@@ -299,7 +299,7 @@ class GuardsTest(unittest.TestCase):
     """The guards live in the shared modules: every tool module must use them."""
 
     def test_every_tool_imports_the_guards(self):
-        self.assertEqual(len(SCRIPTS), 8)
+        self.assertEqual(len(SCRIPTS), 9)
         for script in SCRIPTS:
             imports = [n for n in ast.parse(script.read_text()).body if isinstance(n, ast.ImportFrom) and n.level == 1]
             names = {(n.module, a.name) for n in imports for a in n.names}

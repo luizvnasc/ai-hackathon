@@ -97,7 +97,7 @@ class RequireConfigTest(unittest.TestCase):
     def test_names_everything_missing_for_plane(self):
         code, _, stderr = require_config(plane=True)
         self.assertEqual(code, 2)
-        self.assertEqual(stderr.splitlines()[0], "NOT CONFIGURED: missing PLANE_URL, PLANE_WORKSPACE, PLANE_API_KEY.")
+        self.assertEqual(stderr.splitlines()[0], "NOT CONFIGURED: missing PLANE_URL, PLANE_API_KEY.")
 
     def test_blank_values_count_as_missing(self):
         code, _, stderr = require_config({"GITLAB_TOKEN": ""}, gitlab=True, gitlab_url="")
@@ -106,9 +106,9 @@ class RequireConfigTest(unittest.TestCase):
 
     def test_names_only_what_is_missing_and_never_shows_a_token(self):
         environment = {"GITLAB_TOKEN": "glpat-secret-123", "PLANE_API_KEY": "plane-secret-456"}
-        code, stdout, stderr = require_config(environment, plane=True, plane_url="https://plane")
+        code, stdout, stderr = require_config(environment, plane=True, workspace="acme")
         self.assertEqual(code, 2)
-        self.assertEqual(stderr.splitlines()[0], "NOT CONFIGURED: missing PLANE_WORKSPACE.")
+        self.assertEqual(stderr.splitlines()[0], "NOT CONFIGURED: missing PLANE_URL.")
         for secret in environment.values():
             self.assertNotIn(secret, stdout + stderr)
 
@@ -117,6 +117,24 @@ class RequireConfigTest(unittest.TestCase):
         self.assertEqual(stdout, "")
         for text in ("export GITLAB_URL", "$env:GITLAB_URL", "setx GITLAB_URL", "set GITLAB_URL=", ".env", "scope api"):
             self.assertIn(text, stderr)
+
+    def test_without_a_workspace_the_user_is_asked_for_it(self):
+        environment = {"PLANE_API_KEY": "plane-secret-456"}
+        code, stdout, stderr = require_config(environment, plane=True, plane_url="https://plane")
+        self.assertEqual(code, 2)
+        self.assertEqual(stdout, "")
+        self.assertTrue(stderr.startswith("ASK THE USER: which Plane workspace holds the project?"))
+        self.assertIn("/<slug>/projects", stderr)
+        self.assertNotIn("plane-secret-456", stderr)
+
+    def test_missing_credentials_come_before_the_workspace_question(self):
+        code, _, stderr = require_config(plane=True)
+        self.assertEqual(code, 2)
+        self.assertNotIn("ASK THE USER", stderr)
+
+    def test_gitlab_never_asks_for_a_workspace(self):
+        result = require_config({"GITLAB_TOKEN": "abc"}, gitlab=True, gitlab_url="https://gl")
+        self.assertEqual(result, (None, "", ""))
 
     def test_complete_configuration_passes_silently(self):
         environment = {"GITLAB_TOKEN": "abc", "PLANE_API_KEY": "def"}

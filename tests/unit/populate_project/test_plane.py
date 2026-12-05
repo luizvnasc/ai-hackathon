@@ -46,17 +46,18 @@ class PlaneStatesTest(unittest.TestCase):
     def test_default_workflow_reuses_default_states_and_adds_review_and_blocked(self):
         server = FakePlane(pop)
         info, plan, out, _ = run(server)
-        self.assertEqual(names(plan.reused, "state"), ["Backlog", "Todo", "In Progress", "Done"])
+        self.assertEqual(names(plan.reused, "state"), ["Backlog", "Todo", "In Progress", "Done", "Cancelled"])
         self.assertEqual(names(plan.created, "state"),
-                         ["In Review [started] for workflow::review", "Blocked [started] for workflow::blocked"])
+                         ["In Review [started] for workflow::review", "Blocked [started] for workflow::blocked",
+                          "To Fix [started] for workflow::to-fix"])
         new = {s["name"]: s for s in server.states["p-1"] if s["id"].startswith("s-new")}
         self.assertEqual(new["In Review"]["sequence"], 36000)  # after In Progress, before Done (45000)
         self.assertEqual(new["Blocked"]["sequence"], 37000)
         self.assertEqual(new["In Review"]["group"], "started")
         self.assertEqual(new["In Review"]["color"], pop.GROUP_COLORS["started"])
         self.assertEqual(new["Blocked"]["description"], "Waiting on something outside the team")
-        self.assertIn("states not in the workflow were kept", " ".join(plan.notes))
-        self.assertIn("Cancelled", " ".join(plan.notes))
+        # Cancelled is now in the default workflow, so every default state is used and none is left over
+        self.assertFalse(any("states not in the workflow" in note for note in plan.notes))
         self.assertEqual(info["url"], "https://plane.example.com/demo-ws/projects/p-1/issues")
 
     def test_states_are_never_deleted_or_modified(self):
@@ -96,7 +97,7 @@ class PlaneLabelsTest(unittest.TestCase):
         server = FakePlane(pop)
         _, plan, _, _ = run(server)
         self.assertEqual(names(plan.created, "label"), [
-            "type", "feature (in type)", "bug (in type)", "chore (in type)", "tech-debt (in type)", "docs (in type)",
+            "stale", "type", "feature (in type)", "bug (in type)", "chore (in type)", "tech-debt (in type)", "docs (in type)",
             "area", "frontend (in area)", "backend (in area)", "api (in area)", "database (in area)",
             "infra (in area)"])
         by_name = {l["name"]: l for l in server.labels["p-1"]}
@@ -107,6 +108,9 @@ class PlaneLabelsTest(unittest.TestCase):
         self.assertEqual(by_name["api"]["parent"], by_name["area"]["id"])
         self.assertNotIn("critical", by_name)
         self.assertNotIn("priority", by_name)
+        self.assertFalse({"points", "1", "points::1"} & set(by_name))  # Plane keeps points in Estimate
+        self.assertIn("Plane keeps story points in the Estimate field: no labels created for points::1, points::2, "
+                      "points::3, points::5, points::8", plan.notes)
         self.assertIn("built-in Priority field", " ".join(plan.notes))
 
     def test_priority_labels_flag_creates_them(self):
@@ -121,7 +125,7 @@ class PlaneLabelsTest(unittest.TestCase):
         server = FakePlane(pop, labels=fixture("plane_labels.json")["results"])
         _, plan, _, _ = run(server)
         self.assertEqual(names(plan.reused, "label"), ["type", "bug"])
-        self.assertEqual(len(names(plan.created, "label")), 10)
+        self.assertEqual(len(names(plan.created, "label")), 11)
         feature = next(l for l in server.labels["p-1"] if l["name"] == "feature")
         self.assertEqual(feature["parent"], "l-1")  # under the existing "type" group
 
@@ -178,8 +182,9 @@ class PlaneProjectTest(unittest.TestCase):
         self.assertEqual(server.writes(), [])
         self.assertEqual([c[1] for c in server.calls], ["/api/v1/workspaces/demo-ws/projects/"])
         self.assertEqual(names(plan.created, "state"),
-                         ["In Review [started] for workflow::review", "Blocked [started] for workflow::blocked"])
-        self.assertEqual(len(names(plan.created, "label")), 12)
+                         ["In Review [started] for workflow::review", "Blocked [started] for workflow::blocked",
+                          "To Fix [started] for workflow::to-fix"])
+        self.assertEqual(len(names(plan.created, "label")), 13)
 
     def test_refused_key_and_unknown_workspace(self):
         for status, text in ((401, "refused the API key (HTTP 401)"), (403, "refused the API key (HTTP 403)"),
@@ -213,8 +218,8 @@ class PlaneDryRunAndRerunTest(unittest.TestCase):
         _, plan, _, _ = run(server, priority_labels=True)
         self.assertEqual(plan.created, [])
         self.assertEqual(len(server.writes()), writes)
-        self.assertEqual(len(server.states["p-1"]), 7)
-        self.assertEqual(len(server.labels["p-1"]), 17)
+        self.assertEqual(len(server.states["p-1"]), 8)
+        self.assertEqual(len(server.labels["p-1"]), 18)
 
 
 class PlaneClientTest(unittest.TestCase):
