@@ -81,6 +81,9 @@ def fake_source(issues=ISSUES, members=MEMBERS, periods=PERIODS, kind="cycle"):
     writes = []
 
     class Fake(asg.PlaneClient):
+        def use_full_path(self):
+            """Stands in for GitLab too: its project is already group/project."""
+
         blocked = asg.Plane.blocked
 
         def __init__(self, *args):
@@ -183,12 +186,13 @@ class ArgparseTest(unittest.TestCase):
 
         def capture(self, *a, **kw):
             ns = real(self, *a, **kw)
-            parsed.update(vars(ns))
+            parsed["namespace"] = ns  # read below, after metrics.yml and the defaults filled it
             return ns
 
         with mock.patch.object(asg, "require_config", side_effect=stop), \
                 mock.patch.object(asg.argparse.ArgumentParser, "parse_args", capture):
             Run(self, PLANE_ENV)("scores", "--target", "plane", "--project", "DEMO")
+        parsed = vars(parsed["namespace"])
         self.assertEqual(parsed["roles"], "developer")
         self.assertEqual(parsed["half_life"], 180)
         self.assertEqual(parsed["limit"], 10)

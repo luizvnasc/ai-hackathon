@@ -639,12 +639,12 @@ class PopulateEndToEndTest(unittest.TestCase):
         out = self.run_cmd("plane", "INV", "--dry-run")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn("[eval-mock]", out.stderr)
-        self.assertIn("Summary: 8 to create, 10 reused", out.stdout)
+        self.assertIn("Summary: 9 to create, 12 reused", out.stdout)
         self.assertIn("+ would create state: In Review [started] for workflow::review", out.stdout)
         out = self.run_cmd("gitlab", "group/inv", "--dry-run")
         self.assertEqual(out.returncode, 0, out.stderr)
         self.assertNotIn("[eval-mock]", out.stderr)
-        self.assertIn("Summary: 21 to create, 6 reused", out.stdout)
+        self.assertIn("Summary: 24 to create, 13 reused", out.stdout)
         self.assertIn("+ would create board: Kanban", out.stdout)
 
     def test_unknown_projects(self):

@@ -38,6 +38,9 @@ def run(*argv, env=None):
 
 
 class Fake(ss.PlaneClient):
+    def use_full_path(self):
+        """Stands in for GitLab too: its project is already group/project."""
+
     kind, name, tz, tz_note = "milestone", "Demo", ss.UTC, None
 
     def __init__(self, items):

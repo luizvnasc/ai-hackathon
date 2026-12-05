@@ -19,11 +19,13 @@ class DefaultLabelsTest(unittest.TestCase):
         self.labels = pop.load_labels(str(DEFAULT))
 
     def test_every_label_has_a_scoped_name_a_hex_color_and_a_description(self):
-        self.assertEqual(len(self.raw), 20)
+        self.assertEqual(len(self.raw), 28)
         names = [l["name"] for l in self.raw]
         self.assertEqual(len(names), len({n.lower() for n in names}), "duplicate names")
         for l in self.raw:
-            self.assertRegex(l["name"], r"^[a-z]+::[a-z][a-z-]*$")
+            if l["name"] == "stale":
+                continue  # not scoped: it goes with any workflow label
+            self.assertRegex(l["name"], r"^[a-z]+::[a-z0-9][a-z0-9-]*$")
             self.assertRegex(l["color"], r"^#[0-9a-fA-F]{6}$")
             self.assertTrue(l["description"].strip(), l["name"])
 
@@ -31,8 +33,11 @@ class DefaultLabelsTest(unittest.TestCase):
         by_scope = {}
         for l in self.labels:
             by_scope.setdefault(l["scope"], []).append(l["value"])
-        self.assertEqual(list(by_scope), ["workflow", "priority", "type", "area"])
-        self.assertEqual(by_scope["workflow"], ["backlog", "ready", "in-progress", "review", "blocked", "done"])
+        self.assertEqual(list(by_scope), ["workflow", "priority", "type", "area", "points", None])
+        self.assertEqual(by_scope["workflow"], ["backlog", "ready", "in-progress", "review", "blocked", "to-fix", "done",
+                                                "cancelled"])
+        self.assertEqual(by_scope["points"], ["1", "2", "3", "5", "8"])
+        self.assertEqual(by_scope[None], ["stale"])
         self.assertEqual(by_scope["priority"], ["critical", "high", "medium", "low"])
         self.assertEqual(by_scope["type"], ["feature", "bug", "chore", "tech-debt", "docs"])
         self.assertEqual(by_scope["area"], ["frontend", "backend", "api", "database", "infra"])
@@ -40,11 +45,12 @@ class DefaultLabelsTest(unittest.TestCase):
     def test_every_default_workflow_value_maps_to_a_known_plane_state(self):
         states = [pop.plane_state_for(l["value"]) for l in self.labels if pop.is_workflow(l)]
         self.assertEqual(states, [("Backlog", "backlog"), ("Todo", "unstarted"), ("In Progress", "started"),
-                                  ("In Review", "started"), ("Blocked", "started"), ("Done", "completed")])
+                                  ("In Review", "started"), ("Blocked", "started"), ("To Fix", "started"),
+                                  ("Done", "completed"), ("Cancelled", "cancelled")])
 
     def test_skill_md_table_matches_the_file(self):
         text = (SKILLS / "populate-project" / "SKILL.md").read_text(encoding="utf-8")
-        for scope in ("workflow", "priority", "type", "area"):
+        for scope in ("workflow", "priority", "type", "area", "points"):
             values = ", ".join(l["value"] for l in self.labels if l["scope"] == scope)
             self.assertIn(f"| `{scope}` | {values} |", text)
 

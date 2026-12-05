@@ -38,7 +38,7 @@ class GitLabLabelsTest(unittest.TestCase):
         self.assertEqual(plan.reused, [])
         posted = [c[3] for c in server.calls if c[0] == "POST" and c[1].endswith("/labels")]
         self.assertEqual(posted[0], {"name": "workflow::backlog", "color": "#dbd9d9", "description": "Not planned yet"})
-        self.assertEqual(len(server.labels), 20)
+        self.assertEqual(len(server.labels), 28)
         self.assertEqual(info["board_url"], f"https://gitlab.example.com/acme/shop/-/boards/{server.boards[0]['id']}")
         self.assertIn("Board URL:", out)
 
@@ -64,7 +64,7 @@ class GitLabLabelsTest(unittest.TestCase):
         self.assertNotIn("workflow::backlog", names(plan.created, "label"))
         self.assertIn("= label: priority::high (group label)", out)       # group label from an ancestor group
         self.assertIn("= label: type::bug (already exists, color kept as #ff0000)", out)  # case-insensitive match
-        self.assertEqual(len(server.labels), 4 + 17)
+        self.assertEqual(len(server.labels), 4 + 25)
         self.assertFalse([c for c in server.calls if c[0] in ("PUT", "DELETE")])
         # the board list for the existing project label uses its id
         board = server.boards[0]
@@ -107,7 +107,7 @@ class GitLabBoardTest(unittest.TestCase):
         _, plan, _ = run(server)
         self.assertEqual(names(plan.reused, "board"), ["Kanban"])
         self.assertEqual(len(server.boards), 21)
-        self.assertEqual(len(server.boards[-1]["lists"]), 6)
+        self.assertEqual(len(server.boards[-1]["lists"]), 8)
 
     def test_refused_board_stops_without_using_another_board(self):
         server = FakeGitLab(pop, boards=fixture("gitlab_boards.json"), refuse_board=True)
@@ -152,9 +152,9 @@ class GitLabDryRunAndRerunTest(unittest.TestCase):
         _, plan, _ = run(server)
         self.assertEqual(plan.created, [])
         self.assertEqual(len(server.writes()), before)
-        self.assertEqual(len(server.labels), 21)
+        self.assertEqual(len(server.labels), 29)
         self.assertEqual(len(server.boards), 1)
-        self.assertEqual(len(server.boards[0]["lists"]), 6)
+        self.assertEqual(len(server.boards[0]["lists"]), 8)
 
 
 class GitLabErrorsTest(unittest.TestCase):

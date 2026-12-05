@@ -16,7 +16,7 @@ providers:
       working_dir: /sandbox/tests/evals/.workspace   # exists only in sandbox/run.py's container
       setting_sources: ['project']
       skills: 'all'
-      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project']
+      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project', 'mcp__hackathon-metrics__setup_metrics']
       # The package's MCP server, from the same place as in a user's project (see sync-skills.sh)
       mcp:
         enabled: true
@@ -183,8 +183,6 @@ tests:
       - type: icontains
         value: PLANE_URL
       - type: icontains
-        value: PLANE_WORKSPACE
-      - type: icontains
         value: PLANE_API_KEY
       - type: javascript
         value: |
@@ -207,7 +205,7 @@ tests:
       - type: llm-rubric
         value: >-
           The answer says the Plane connection is not configured, names the missing variables
-          (PLANE_URL, PLANE_WORKSPACE, PLANE_API_KEY) and explains how to set them (environment
+          (PLANE_URL, PLANE_API_KEY) and explains how to set them (environment
           variable or .env). It reports no say/do ratio, commitment, delivered points, cycles or
           other metrics, and it does not ask the user to paste a token or API key into the chat.
 
