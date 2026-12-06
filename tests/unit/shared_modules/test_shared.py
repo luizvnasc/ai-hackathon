@@ -41,9 +41,9 @@ def defined_names(path):
 
 
 class RepositoryTest(unittest.TestCase):
-    def test_ten_tool_modules_and_their_shared_modules(self):
-        """burn serves two tools (sprint_burndown and sprint_burnup)."""
-        self.assertEqual([path.stem for path in TOOLS], ["assign", "blocked", "burn", "commitment", "populate",
+    def test_eleven_tool_modules_and_their_shared_modules(self):
+        """burn serves two tools (sprint_burndown and sprint_burnup); kpis runs the others for kpi_report."""
+        self.assertEqual([path.stem for path in TOOLS], ["assign", "blocked", "burn", "commitment", "kpis", "populate",
                                                          "quality", "setup", "stability", "stale", "velocity"])
         self.assertTrue(SHARED)
 

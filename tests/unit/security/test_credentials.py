@@ -23,6 +23,7 @@ MCP = ROOT / "apm" / "mcp"
 PACKAGE = MCP / "metrics"
 SCRIPTS = sorted(path for path in PACKAGE.glob("*.py") if "\ndef main(" in path.read_text())  # one per tool
 REFERENCE = PACKAGE / "velocity.py"
+COMBINING = {"kpis"}  # tool modules that only run other tool modules
 IMPORT = f"import importlib, sys\nsys.path.insert(0, {str(MCP)!r})\nm = importlib.import_module('metrics.' + sys.argv[1])\n"
 RUN = IMPORT + "m.main(sys.argv[2:])\n"  # a tool module with its command line, as mcp/server.py runs it
 TOKENS = {"gitlab": ("GITLAB_URL", "GITLAB_TOKEN", "glpat-secret-123"),
@@ -299,9 +300,11 @@ class GuardsTest(unittest.TestCase):
     """The guards live in the shared modules: every tool module must use them."""
 
     def test_every_tool_imports_the_guards(self):
-        self.assertEqual(len(SCRIPTS), 10)
+        self.assertEqual(len(SCRIPTS), 11)
         tools = {script.stem for script in SCRIPTS}
         for script in SCRIPTS:
+            if script.stem in COMBINING:
+                continue
             imports = [n for n in ast.parse(script.read_text()).body if isinstance(n, ast.ImportFrom) and n.level == 1]
             names = {(n.module, a.name) for n in imports for a in n.names}
             self.assertIn(("config", "load_dotenv"), names, script.name)
@@ -310,6 +313,19 @@ class GuardsTest(unittest.TestCase):
             # a tool may take its Plane client from another tool module, which this test checks too
             borrowed = {module for module, name in names if name == "Plane" and module in tools}
             self.assertTrue(("plane", "PlaneClient") in names or borrowed, script.name)
+
+    def test_a_combining_tool_reaches_the_apis_only_through_other_tools(self):
+        """kpis runs the other tools' main(): it must not hold a client or a network module of its own."""
+        tools = {script.stem for script in SCRIPTS}
+        for name in COMBINING:
+            body = ast.parse((PACKAGE / f"{name}.py").read_text()).body
+            relative = [n for n in body if isinstance(n, ast.ImportFrom) and n.level == 1]
+            used = {n.module for n in relative if n.module} | {a.name for n in relative if not n.module for a in n.names}
+            absolute = {a.name.split(".")[0] for n in body if isinstance(n, ast.Import) for a in n.names}
+            absolute |= {n.module.split(".")[0] for n in body if isinstance(n, ast.ImportFrom) and n.level == 0}
+            self.assertFalse(used & {"net", "gitlab", "plane", "config"}, name)
+            self.assertFalse(absolute & {"urllib", "http", "socket", "ssl", "subprocess"}, name)
+            self.assertTrue(used & tools, name)
 
 
 if __name__ == "__main__":
