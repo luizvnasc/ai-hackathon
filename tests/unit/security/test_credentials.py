@@ -299,14 +299,17 @@ class GuardsTest(unittest.TestCase):
     """The guards live in the shared modules: every tool module must use them."""
 
     def test_every_tool_imports_the_guards(self):
-        self.assertEqual(len(SCRIPTS), 9)
+        self.assertEqual(len(SCRIPTS), 10)
+        tools = {script.stem for script in SCRIPTS}
         for script in SCRIPTS:
             imports = [n for n in ast.parse(script.read_text()).body if isinstance(n, ast.ImportFrom) and n.level == 1]
             names = {(n.module, a.name) for n in imports for a in n.names}
             self.assertIn(("config", "load_dotenv"), names, script.name)
             # importing net installs the redirect guard, and PlaneClient escapes the workspace
             self.assertIn("net", {n.module for n in imports}, script.name)
-            self.assertIn(("plane", "PlaneClient"), names, script.name)
+            # a tool may take its Plane client from another tool module, which this test checks too
+            borrowed = {module for module, name in names if name == "Plane" and module in tools}
+            self.assertTrue(("plane", "PlaneClient") in names or borrowed, script.name)
 
 
 if __name__ == "__main__":
