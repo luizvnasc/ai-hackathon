@@ -12,7 +12,7 @@ providers:
       working_dir: /sandbox/tests/evals/.workspace   # exists only in sandbox/run.py's container
       setting_sources: ['project']
       skills: 'all'
-      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project', 'mcp__hackathon-metrics__setup_metrics', 'mcp__hackathon-metrics__sprint_burndown', 'mcp__hackathon-metrics__sprint_burnup']
+      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project', 'mcp__hackathon-metrics__setup_metrics', 'mcp__hackathon-metrics__sprint_burndown', 'mcp__hackathon-metrics__sprint_burnup', 'mcp__hackathon-metrics__kpi_report']
       # The package's MCP server, from the same place as in a user's project (see sync-skills.sh)
       mcp:
         enabled: true

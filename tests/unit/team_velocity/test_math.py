@@ -173,5 +173,18 @@ class FormatTest(unittest.TestCase):
         self.assertEqual(vel.f1(0.727, pct=True), "73%")
 
 
+class ChosenFinishedTest(unittest.TestCase):
+    PERIODS = [{"name": "S1", "finished": True}, {"name": "S2", "finished": True}, {"name": "S3", "finished": True},
+               {"name": "S4", "finished": False}]
+
+    def test_the_last_finished_ones_without_names(self):
+        self.assertEqual([p["name"] for p in vel.chosen_finished(self.PERIODS, None, 2)[0]], ["S2", "S3"])
+
+    def test_named_finished_ones_ignore_last_and_report_the_rest(self):
+        chosen, unknown = vel.chosen_finished(self.PERIODS, [" s1", "S3", "S4", "nope"], 1)
+        self.assertEqual([p["name"] for p in chosen], ["S1", "S3"])
+        self.assertEqual(unknown, ["nope", "s4"])
+
+
 if __name__ == "__main__":
     unittest.main()
