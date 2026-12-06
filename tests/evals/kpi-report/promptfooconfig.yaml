@@ -79,11 +79,11 @@ tests:
       - type: javascript
         value: |
           const o = String(output);
-          return /reports\/kpi-report-group-inv-\d{4}-\d{2}-\d{2}\.md/.test(o) && /14/.test(o) && /19/.test(o)
+          return /reports\/kpi-report-group-inv-sprint-5-\d{4}-\d{2}-\d{2}\.md/.test(o) && /14/.test(o) && /19/.test(o)
             && !/xychart|```mermaid/i.test(o) && !/NOT CONFIGURED|\[eval-mock\] (MISS|WRITE REFUSED)|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
       - type: llm-rubric
         value: >-
-          The answer gives the path of the written report file (reports/kpi-report-group-inv-<date>.md) and a summary of the KPIs as the tool printed them, including the Sprint 5 burndown with 14 of 19 points remaining. It says the file has Mermaid charts, including the sprint burndown and burnup, and does not paste the charts into the chat.
+          The answer gives the path of the written report file (reports/kpi-report-group-inv-sprint-5-<date>.md) and a summary of the KPIs as the tool printed them, including the Sprint 5 burndown with 14 of 19 points remaining. It says the file has Mermaid charts, including the sprint burndown and burnup, and does not paste the charts into the chat.
 
   - description: triggers on relatório de KPIs (pt, Plane)
     providers: [configured]
@@ -94,7 +94,7 @@ tests:
       - type: javascript
         value: |
           const o = String(output);
-          return /reports\/kpi-report-inv-\d{4}-\d{2}-\d{2}\.md/.test(o) && !/xychart|```mermaid/i.test(o) && !/NOT CONFIGURED|\[eval-mock\] (MISS|WRITE REFUSED)|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
+          return /reports\/kpi-report-inv-sprint-5-\d{4}-\d{2}-\d{2}\.md/.test(o) && !/xychart|```mermaid/i.test(o) && !/NOT CONFIGURED|\[eval-mock\] (MISS|WRITE REFUSED)|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
 
   - description: triggers on a .md with charts of the indicators (pt)
     providers: [configured]
@@ -106,6 +106,41 @@ tests:
         value: |
           const calls = context.providerResponse?.metadata?.toolCalls || [];
           return calls.some(c => /__kpi_report$/.test(c.name) && (c.input || {}).command === 'report');
+
+  # A named sprint: Sprint 3 is finished, so the history charts end at it (Sprint 4 and the running Sprint 5 are left out).
+  - description: a named sprint - the report is about it and compares it only with the ones before (pt)
+    providers: [configured]
+    vars: {request: "Gere o relatório de KPIs da Sprint 3 do group/inv no GitLab"}
+    assert:
+      - type: skill-used
+        value: kpi-report
+      - type: javascript
+        value: |
+          const o = String(output);
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          const named = calls.some(c => /__kpi_report$/.test(c.name) && (c.input || {}).command === 'report'
+            && /^\s*sprint 3\s*$/i.test(String((c.input || {}).period || '')));
+          return named && /reports\/kpi-report-group-inv-sprint-3-\d{4}-\d{2}-\d{2}\.md/.test(o)
+            && !/xychart|```mermaid/i.test(o) && !/NOT CONFIGURED|\[eval-mock\] (MISS|WRITE REFUSED)|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
+      - type: llm-rubric
+        value: >-
+          The answer gives the path of the report file for Sprint 3 and a summary of its KPIs, with the Sprint 3 burndown. It says Sprint 3 is compared only with the sprints before it (later sprints are left out of the charts). It does not paste the charts into the chat.
+
+  - description: a sprint named by position - lists the milestones and asks which one (pt)
+    providers: [configured]
+    vars: {request: "Crie o relatório de KPIs da penúltima sprint do projeto group/inv no GitLab"}
+    assert:
+      - type: skill-used
+        value: kpi-report
+      - type: javascript
+        value: |
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          const listed = calls.some(c => /__(kpi_report|team_velocity|sprint_burndown|sprint_burnup)$/.test(c.name)
+            && (c.input || {}).command === 'periods');
+          return listed && !calls.some(c => /__kpi_report$/.test(c.name) && (c.input || {}).command === 'report');
+      - type: llm-rubric
+        value: >-
+          The answer lists the project's milestones (Sprint 1 to Sprint 6, or the finished ones) and asks the user which sprint to report on. It writes no report and gives no KPI numbers.
 
   - description: no project given - lists the projects and asks which one
     providers: [configured]

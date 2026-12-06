@@ -86,18 +86,20 @@ class EndToEndTest(unittest.TestCase):
     """Against tests/evals/fixtures (today 2026-11-12). Sprint 5 is running, day 4 of 14: initial 16 points;
     remaining 16, 11, 13, 14; done 0, 5, 5, 5 of a scope of 16, 16, 18, 19 (as the sprint-burndown tests)."""
 
-    def report(self, *args):
+    def report(self, *args, command="report", output=True):
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GITLAB_", "PLANE_", "EVAL_"))}
         env.update(PYTHONPATH=str(EVALS / "mock"), EVAL_FIXTURES=str(EVALS / "fixtures"), EVAL_TODAY="2026-11-12",
                    EVAL_DATASET_DATE="2026-11-12", EVAL_PLANE_NO_ESTIMATES="1",
                    GITLAB_URL="http://gitlab.mock", GITLAB_TOKEN="glpat-eval-fake",
                    PLANE_URL="http://plane.mock", PLANE_WORKSPACE="eval", PLANE_API_KEY="plane-eval-fake")
         with tempfile.TemporaryDirectory() as cwd:
-            out = subprocess.run([*tool_command(SCRIPT), "report", *args, "--output", "r.md"], env=env, cwd=cwd,
+            where = ["--output", "r.md"] if command == "report" and output else []
+            out = subprocess.run([*tool_command(SCRIPT), command, *args, *where], env=env, cwd=cwd,
                                  capture_output=True, text=True, timeout=300)
             self.assertEqual(out.returncode, 0, out.stderr)
             self.assertNotIn("[eval-mock]", out.stderr)
-            return out.stdout, pathlib.Path(cwd, "r.md").read_text()
+            written = pathlib.Path(cwd, "r.md")
+            return out.stdout, written.read_text() if written.exists() else ""
 
     def check_sprint_5(self, summary, text):
         self.assertIn("| Sprint burndown (Sprint 5) | 14 of 19 remaining | — | — | behind |", summary)
@@ -113,6 +115,22 @@ class EndToEndTest(unittest.TestCase):
         summary, text = self.report("--target", "gitlab", "--project", "group/inv")
         self.check_sprint_5(summary, text)
         self.assertIn("Wrote the KPI report of Inventory to `r.md`.", summary)
+
+    def test_the_default_file_carries_the_sprint(self):
+        summary, _ = self.report("--target", "gitlab", "--project", "group/inv", output=False)
+        self.assertIn("`reports/kpi-report-group-inv-sprint-5-2026-11-12.md`", summary)
+
+    def test_a_named_finished_sprint_leaves_later_ones_out(self):
+        summary, text = self.report("--target", "gitlab", "--project", "group/inv", "--period", "sprint 3")
+        self.assertIn("| Sprint burndown (Sprint 3) |", summary)
+        self.assertIn("The charts end at Sprint 3", summary)
+        self.assertIn('x-axis ["Sprint 1", "Sprint 2", "Sprint 3"]', text)
+        self.assertNotIn("Sprint 4", text)
+        self.assertNotIn("Sprint 5", text)
+
+    def test_periods_lists_the_milestones(self):
+        listing, _ = self.report("--target", "gitlab", "--project", "group/inv", command="periods")
+        self.assertIn("| 5 | Sprint 5 | 2026-11-09 | 2026-11-22 | current |", listing)
 
     def test_plane_agrees(self):
         summary, text = self.report("--target", "plane", "--project", "INV", "--rate", "6000")

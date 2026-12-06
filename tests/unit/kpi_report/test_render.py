@@ -2,6 +2,7 @@
 import pathlib
 import tempfile
 import unittest
+import unittest.mock
 
 from tests.unit._load import load
 
@@ -32,7 +33,7 @@ def period_tool(rows, summary=None, notes=()):
     return {"rows": rows, "summary": summary, "notes": list(notes)}
 
 
-def results(burn=None, current_name="Sprint 1"):
+def results(burn=None, current_name="Sprint 1", sprint_name="", history_ends=None):
     velocity = {"kind": "milestone", "unit": "points", "timezone": "UTC", "today": "2026-03-03", "project": "Demo",
                 "rows": [{"name": "Sprint 0", "velocity": 9, "scope": 10, "completion": 0.9}],
                 "summary": {"median": 9}, "trend_word": "flat", "stability": "stable", "notes": ["velocity note"],
@@ -42,6 +43,7 @@ def results(burn=None, current_name="Sprint 1"):
             "commitment": period_tool([{"name": "Sprint 0", "status": "finished", "committed": 10, "delivered": 9,
                                         "say_do": 0.9}]),
             "stability": period_tool([]), "quality": period_tool([]), "burn": burn, "current_name": current_name,
+            "sprint_name": current_name if sprint_name == "" else sprint_name, "history_ends": history_ends,
             "stale": {"stale_count": 1, "open": 3, "stale_days": 14, "by_kind": {"not started": 1}},
             "blocked": {"issues": []}}
 
@@ -111,6 +113,58 @@ class DocumentTest(unittest.TestCase):
         self.assertIn("| Sprint burndown | — |", text)
 
 
+class NamedSprintDocumentTest(unittest.TestCase):
+    def test_a_finished_sprint_says_where_the_history_ends_and_has_no_pace(self):
+        data = results(burn_result("finished"), sprint_name="Sprint 0", history_ends="Sprint 0")
+        text = kpis.render(data, "Demo", "2026-03-03", 6)
+        self.assertIn("up to 6 finished milestones per chart, ending at Sprint 0 (later ones are left out)", text)
+        self.assertIn("## Right now: Sprint 0", text)
+        self.assertNotIn("**Pace:**", text)  # the pace belongs to the running sprint
+        summary = kpis.render_summary("r.md", data, "Demo")
+        self.assertIn("The charts end at Sprint 0: it is compared only with the periods before it.", summary)
+
+    def test_the_running_sprint_keeps_its_pace(self):
+        text = kpis.render(results(burn_result()), "Demo", "2026-03-03", 6)
+        self.assertIn("**Pace:**", text)
+        self.assertNotIn("ending at", text)
+
+
+def period(name, start, status):
+    return {"name": name, "start": start, "status": status}
+
+
+PERIODS = [period("S1", "2026-01-05", "finished"), period("S2", "2026-01-19", "finished"),
+           period("S3", "2026-02-02", "finished"), period("S4", "2026-02-16", "current"),
+           period("S5", "2026-03-02", "upcoming")]
+
+
+class ChosenSprintTest(unittest.TestCase):
+    def choose(self, name, last=6):
+        args = kpis.parse_args(["report", "--target=gitlab", "--project=g/x", f"--period={name}", f"--last={last}"])
+        with unittest.mock.patch.object(kpis, "run_tool", return_value={"periods": PERIODS}):
+            return kpis.chosen_sprint(args)
+
+    def test_a_finished_sprint_is_compared_only_with_the_ones_before_it(self):
+        focus, history = self.choose("s2")
+        self.assertEqual((focus["name"], history), ("S2", ["S1", "S2"]))
+        self.assertEqual(self.choose("S3", last=2)[1], ["S2", "S3"])
+
+    def test_the_running_sprint_keeps_the_default_history(self):
+        self.assertEqual(self.choose(" S4 ")[1], None)
+
+    def test_an_upcoming_or_unknown_sprint_stops(self):
+        with self.assertRaisesRegex(kpis.ToolStop, "S5 has not started yet"):
+            self.choose("S5")
+        with self.assertRaisesRegex(kpis.ToolStop, "not found .*: S9. Available: S1, S2, S3, S4, S5"):
+            self.choose("S9")
+
+    def test_history_goes_to_the_period_tools_by_name(self):
+        args = kpis.parse_args(["report", "--target=gitlab", "--project=g/x", "--last=3"])
+        self.assertEqual(kpis.period_argv(args, ["S1", "S2"])[-2:], ["--period=S1", "--period=S2"])
+        self.assertNotIn("--last=3", kpis.period_argv(args, ["S1"]))
+        self.assertIn("--last=3", kpis.period_argv(args, None))
+
+
 class PeriodChoiceTest(unittest.TestCase):
     def test_burn_period_is_the_current_one_else_the_last_finished(self):
         data = results()
@@ -127,6 +181,16 @@ class OutputPathTest(unittest.TestCase):
     def test_default_path(self):
         path = kpis.default_path("Group/Inv App", "2026-03-03", pathlib.Path("/x"))
         self.assertEqual(str(path), "/x/reports/kpi-report-group-inv-app-2026-03-03.md")
+
+    def test_the_file_is_named_after_the_reported_sprint(self):
+        data = results(burn_result("finished"), current_name=None, sprint_name=None)
+        self.assertEqual(kpis.report_sprint(data), "Sprint 1")  # the last finished one the burn charts show
+        self.assertEqual(kpis.report_sprint(results(None, current_name=None)), None)
+        self.assertEqual(kpis.report_sprint(results(None, sprint_name="S3")), "S3")
+
+    def test_a_named_sprint_gets_its_own_file(self):
+        path = kpis.default_path("g/inv", "2026-03-03", pathlib.Path("/x"), "v0.3 - Purchase Orders")
+        self.assertEqual(str(path), "/x/reports/kpi-report-g-inv-v0-3-purchase-orders-2026-03-03.md")
 
     def test_only_relative_markdown_inside_the_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
