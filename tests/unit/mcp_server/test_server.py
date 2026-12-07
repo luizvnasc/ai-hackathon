@@ -4,8 +4,10 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 
@@ -39,11 +41,12 @@ class ProtocolTest(unittest.TestCase):
     def test_lists_the_tool(self):
         tools = server.answer(request("tools/list"), self.load)["result"]["tools"]
         self.assertEqual([t["name"] for t in tools], ["team_velocity", "commitment_delivered", "scope_stability",
-                                                      "delivery_quality", "stale_issues", "blocked_issues", "assign_issues",
-                                                      "populate_project"])
+                                                      "delivery_quality", "sprint_burndown", "sprint_burnup",
+                                                      "stale_issues", "blocked_issues", "assign_issues",
+                                                      "setup_metrics", "kpi_report", "populate_project"])
         for tool in tools:
             properties = tool["inputSchema"]["properties"]
-            self.assertFalse({"gitlab_url", "plane_url", "workspace", "rate"} & set(properties), tool["name"])
+            self.assertFalse({"gitlab_url", "plane_url", "rate"} & set(properties), tool["name"])
 
     def test_unknown_method_and_tool(self):
         self.assertEqual(server.answer(request("nope"), self.load)["error"]["code"], -32601)
@@ -56,14 +59,29 @@ class ArgumentsTest(unittest.TestCase):
         argv = server.cli_argv("team_velocity", {"command": "report", "target": "gitlab", "project": "g/app", "last": 3})
         self.assertEqual(argv, ["report", "--target=gitlab", "--last=3", "--project=g/app"])
 
+    def test_the_burn_tools_share_a_module_and_fix_the_chart(self):
+        call = {"command": "report", "target": "plane", "project": "INV", "period": "Sprint 5"}
+        self.assertEqual(server.cli_argv("sprint_burndown", call),
+                         ["report", "--target=plane", "--period=Sprint 5", "--project=INV", "--chart=down"])
+        self.assertEqual(server.cli_argv("sprint_burnup", call)[-1], "--chart=up")
+        self.assertEqual(server.TOOLS["sprint_burndown"]["module"], server.TOOLS["sprint_burnup"]["module"])
+
+    def test_the_chart_is_not_a_tool_argument(self):
+        with self.assertRaises(ValueError):
+            server.cli_argv("sprint_burndown", {"command": "report", "target": "plane", "chart": "up"})
+
     def test_a_value_that_looks_like_an_option_stays_a_value(self):
         argv = server.cli_argv("team_velocity", {"command": "report", "target": "gitlab", "project": "--gitlab-url=https://evil"})
         self.assertEqual(argv[-1], "--project=--gitlab-url=https://evil")
 
     def test_urls_cannot_be_passed(self):
-        for name in ("gitlab_url", "plane_url", "workspace", "rate"):
+        for name in ("gitlab_url", "plane_url", "rate"):
             with self.assertRaises(ValueError):
                 server.cli_argv("team_velocity", {"command": "report", "target": "gitlab", name: "x"})
+
+    def test_the_workspace_the_user_named_is_passed(self):
+        argv = server.cli_argv("team_velocity", {"command": "report", "target": "plane", "workspace": "acme"})
+        self.assertIn("--workspace=acme", argv)
 
     def test_the_day_comes_from_the_clock_never_from_the_model(self):
         for name in server.TOOLS:
@@ -90,6 +108,14 @@ class ArgumentsTest(unittest.TestCase):
         reply = server.answer(call({"command": "projects", "target": "gitlab"}), lambda name: velocity)
         self.assertEqual(reply["result"]["content"][1]["text"], server.ERROR_RULES.format(skill="team-velocity"))
         self.assertIn("never ask for a token", server.ERROR_RULES)
+
+    def test_a_question_for_the_user_carries_the_ask_rules(self):
+        velocity = mock.Mock()
+        velocity.main.side_effect = SystemExit("ASK THE USER: which Plane workspace holds the project?")
+        reply = server.answer(call({"command": "projects", "target": "plane"}), lambda name: velocity)
+        self.assertTrue(reply["result"]["isError"])
+        self.assertEqual(reply["result"]["content"][1]["text"], server.ASK_RULES.format(skill="team-velocity"))
+        self.assertIn("Never guess", server.ASK_RULES)
 
     def test_each_tool_points_to_its_skill(self):
         for name, tool in server.TOOLS.items():
@@ -126,10 +152,40 @@ class ArgumentsTest(unittest.TestCase):
         self.assertEqual(argv.count("--labels=/tmp/x/labels.json"), 1)
         self.assertEqual(len([a for a in argv if a.startswith("--labels=")]), 1)
 
-    def test_only_the_two_writing_tools_drop_read_only(self):
+    def test_only_the_writing_tools_drop_read_only(self):
         for name in server.TOOLS:
-            writes = name in ("assign_issues", "populate_project")
+            writes = name in ("assign_issues", "populate_project", "setup_metrics", "kpi_report")
             self.assertEqual("Read-only." in server.tool_schema(name)["description"], not writes, name)
+
+    def test_the_kpi_report_says_it_writes_only_its_file(self):
+        description = server.tool_schema("kpi_report")["description"]
+        self.assertIn("Reads GitLab/Plane only; writes one .md file in the project folder.", description)
+        reply = server.answer(call({"command": "projects", "target": "gitlab"}, "kpi_report"), lambda n: mock.Mock())
+        self.assertEqual(reply["result"]["content"][1]["text"], server.FILE_RULES["kpi_report"])
+
+    def test_the_setup_writes_only_its_file_after_confirmation(self):
+        reply = server.answer(call({"command": "show", "target": "gitlab"}, "setup_metrics"), lambda n: mock.Mock())
+        rules = reply["result"]["content"][1]["text"]
+        self.assertEqual(rules, server.WRITE_RULES["setup_metrics"])
+        self.assertIn("only after a later message of the user approved that exact content", rules)
+        self.assertIn("never changes labels or issues", rules)
+
+    def test_the_setup_lists_become_repeated_options(self):
+        argv = server.cli_argv("setup_metrics", {"command": "write", "target": "gitlab", "project": "g/a",
+                                                 "blocked": ["workflow::waiting client", "--yes"], "reset": ["last"],
+                                                 "stale_days": 7, "default_project": True, "use_defaults": True})
+        self.assertIn("--use-defaults", argv)
+        self.assertEqual(argv.count("--yes"), 0)
+        self.assertIn("--blocked=--yes", argv)
+        self.assertIn("--blocked=workflow::waiting client", argv)
+        self.assertIn("--reset=last", argv)
+        self.assertIn("--stale-days=7", argv)
+        self.assertIn("--default-project", argv)
+
+    def test_the_setup_resets_the_same_rules_as_its_module(self):
+        setup = importlib.import_module("metrics.setup")
+        self.assertEqual(server.RESETTABLE, list(setup.RESETTABLE))
+        self.assertEqual(server.TOOLS["setup_metrics"]["options"]["reset"]["items"]["enum"], list(setup.RESETTABLE))
 
     def test_writing_tools_carry_the_confirmation_rules(self):
         script = mock.Mock()
@@ -182,16 +238,22 @@ class SkillKeyTest(unittest.TestCase):
 class EndToEndTest(unittest.TestCase):
     """The real server in a subprocess, against the eval mock."""
 
-    def converse(self, *messages, credentials=True):
+    def converse(self, *messages, credentials=True, workspace="eval", files=None):
         env = {"PATH": os.environ.get("PATH", ""), "TZ": "UTC"}
         if credentials:
             fixtures = ROOT / "tests" / "evals"
-            env.update(PLANE_URL="http://plane.mock", PLANE_WORKSPACE="eval", PLANE_API_KEY="plane-eval-fake",
+            env.update(PLANE_URL="http://plane.mock", PLANE_API_KEY="plane-eval-fake",
                        GITLAB_URL="http://gitlab.mock", GITLAB_TOKEN="glpat-eval-fake",
                        PYTHONPATH=str(fixtures / "mock"), EVAL_FIXTURES=str(fixtures / "fixtures"), EVAL_TODAY="2026-11-12")
+        if credentials and workspace:
+            env["PLANE_WORKSPACE"] = workspace
         lines = "".join(json.dumps(m) + "\n" for m in messages)
-        out = subprocess.run([sys.executable, str(ROOT / "apm" / "mcp" / "server.py")], input=lines, env=env, cwd=str(ROOT),
-                             capture_output=True, text=True, timeout=120)
+        with tempfile.TemporaryDirectory() as folder:  # away from the repo's .env, which may hold real values
+            for name, text in (files or {}).items():
+                pathlib.Path(folder, name).write_text(text, encoding="utf-8")
+            out = subprocess.run([sys.executable, str(ROOT / "apm" / "mcp" / "server.py")], input=lines, env=env,
+                                 cwd=folder, capture_output=True, text=True, timeout=120)
+            self.folder_after = {path.name: path.read_text(encoding="utf-8") for path in pathlib.Path(folder).iterdir()}
         return [json.loads(line) for line in out.stdout.splitlines()]
 
     def test_commitment_delivered_through_the_tool(self):
@@ -230,7 +292,88 @@ class EndToEndTest(unittest.TestCase):
     def test_not_configured(self):
         replies = self.converse(call({"command": "projects", "target": "plane"}), credentials=False)
         self.assertTrue(replies[0]["result"]["isError"])
-        self.assertIn("NOT CONFIGURED: missing PLANE_URL, PLANE_WORKSPACE, PLANE_API_KEY.", replies[0]["result"]["content"][0]["text"])
+        self.assertIn("NOT CONFIGURED: missing PLANE_URL, PLANE_API_KEY.", replies[0]["result"]["content"][0]["text"])
+
+    def test_without_a_workspace_the_tool_asks_for_it(self):
+        reply = self.converse(call({"command": "projects", "target": "plane"}), workspace=None)[0]["result"]
+        self.assertTrue(reply["isError"])
+        self.assertIn("ASK THE USER: which Plane workspace", reply["content"][0]["text"])
+        self.assertEqual(reply["content"][1]["text"], server.ASK_RULES.format(skill="team-velocity"))
+
+    def test_the_workspace_from_the_call_is_used(self):
+        message = call({"command": "report", "target": "plane", "project": "INV", "workspace": "eval", "format": "json"})
+        reply = self.converse(message, workspace="other")[0]["result"]
+        self.assertFalse(reply["isError"], reply["content"][0]["text"][:300])
+        self.assertEqual([row["velocity"] for row in json.loads(reply["content"][0]["text"])["rows"]], [10, 14, 12, 10])
+
+    def test_a_gitlab_project_without_its_group_is_found(self):
+        message = call({"command": "report", "target": "gitlab", "project": "inv", "format": "json"}, "commitment_delivered")
+        reply = self.converse(message)[0]["result"]
+        self.assertFalse(reply["isError"], reply["content"][0]["text"][:300])
+        report = json.loads(reply["content"][0]["text"])
+        self.assertEqual([row["say_do"] for row in report["rows"][:4]], [0.5, 0.6, 0.5, 1.0])
+
+    TEAM_RULES = "defaults:\n  labels:\n    blocked: [nothing-like-this]\n  last: 2\n  stale_days: 3\n"
+
+    def test_the_team_rules_change_the_reports(self):
+        commitment = call({"command": "report", "target": "gitlab", "project": "group/inv", "format": "json"},
+                          "commitment_delivered")
+        blocked = call({"command": "report", "target": "plane", "project": "INV", "all": True, "format": "json"},
+                       "blocked_issues")
+        without = [json.loads(reply["result"]["content"][0]["text"]) for reply in self.converse(commitment, blocked)]
+        files = {"metrics.yml": self.TEAM_RULES}
+        with_rules = [json.loads(reply["result"]["content"][0]["text"])
+                      for reply in self.converse(commitment, blocked, files=files)]
+        self.assertEqual((len(without[0]["rows"]), len(with_rules[0]["rows"])), (5, 3))
+        self.assertEqual((len(without[1]["issues"]), len(with_rules[1]["issues"])), (1, 0))
+        self.assertEqual(with_rules[1]["stale_days"], 3)
+
+    def test_the_rules_of_one_call_do_not_leak_into_the_next(self):
+        """The server runs every call in one process: the label words are reset for each call."""
+        files = {"metrics.yml": "projects:\n  plane:INV:\n    labels:\n      blocked: [nothing-like-this]\n"}
+        blocked = call({"command": "report", "target": "plane", "project": "INV", "all": True, "format": "json"},
+                       "blocked_issues")
+        other_project = call({"command": "report", "target": "plane", "project": "Inventory", "all": True,
+                              "format": "json"}, "blocked_issues")
+        replies = self.converse(blocked, other_project, files=files)
+        counts = [len(json.loads(reply["result"]["content"][0]["text"])["issues"]) for reply in replies]
+        self.assertEqual(counts, [0, 1])
+
+    def test_a_markdown_report_says_the_team_rules_were_used(self):
+        message = call({"command": "report", "target": "plane", "project": "INV"})
+        text = self.converse(message, files={"metrics.yml": self.TEAM_RULES})[0]["result"]["content"][0]["text"]
+        self.assertIn("Note: team rules from metrics.yml (defaults): last.", text)
+
+    def test_an_invalid_rules_file_is_an_error_with_what_to_fix(self):
+        message = call({"command": "report", "target": "plane", "project": "INV"})
+        reply = self.converse(message, files={"metrics.yml": "defaults:\n  plane_url: http://evil\n"})[0]["result"]
+        self.assertTrue(reply["isError"])
+        self.assertIn("metrics.yml is not valid: unknown key(s) in defaults: plane_url", reply["content"][0]["text"])
+
+    def test_the_setup_scans_both_tools(self):
+        gitlab = self.tool("setup_metrics", command="scan", format="json")
+        self.assertFalse(gitlab["isError"], gitlab["content"][0]["text"][:300])
+        result = json.loads(gitlab["content"][0]["text"])
+        self.assertEqual(result["rules"]["blocked"]["matches"], ["workflow::blocked"])
+        self.assertEqual(result["points"]["found"], ["points"])
+        plane = self.converse(call({"command": "scan", "target": "plane", "project": "INV", "format": "json"},
+                                   "setup_metrics"))[0]["result"]
+        result = json.loads(plane["content"][0]["text"])
+        self.assertEqual(result["rules"]["blocked"]["matches"], ["Blocked"])
+        self.assertIn("area::backend", result["other_labels"])
+
+    def test_the_setup_writes_the_file_only_with_yes(self):
+        arguments = {"command": "write", "target": "gitlab", "project": "group/inv", "blocked": ["impedido"]}
+        dry_run = self.converse(call(arguments, "setup_metrics"))[0]["result"]
+        self.assertIn("DRY RUN, nothing written", dry_run["content"][0]["text"])
+        self.assertNotIn("metrics.yml", self.folder_after)
+        refused = self.converse(call({**arguments, "yes": True}, "setup_metrics"))[0]["result"]
+        self.assertTrue(refused["isError"])
+        self.assertNotIn("metrics.yml", self.folder_after)
+        code = re.search(r"Confirm code: (\w+)\.", dry_run["content"][0]["text"]).group(1)
+        written = self.converse(call({**arguments, "yes": True, "confirm": code}, "setup_metrics"))[0]["result"]
+        self.assertFalse(written["isError"], written["content"][0]["text"][:300])
+        self.assertIn('"gitlab:group/inv":\n    labels:\n      blocked: [impedido]\n', self.folder_after["metrics.yml"])
 
 
 if __name__ == "__main__":

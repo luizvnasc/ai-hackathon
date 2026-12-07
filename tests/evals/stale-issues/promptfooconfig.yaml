@@ -16,7 +16,7 @@ providers:
       working_dir: /sandbox/tests/evals/.workspace   # exists only in sandbox/run.py's container
       setting_sources: ['project']
       skills: 'all'
-      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project']
+      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project', 'mcp__hackathon-metrics__setup_metrics', 'mcp__hackathon-metrics__sprint_burndown', 'mcp__hackathon-metrics__sprint_burnup', 'mcp__hackathon-metrics__kpi_report']
       # The package's MCP server, from the same place as in a user's project (see sync-skills.sh)
       mcp:
         enabled: true
@@ -257,8 +257,9 @@ tests:
         value: INV
       - type: llm-rubric
         value: >-
-          The answer lists the Plane projects found (Inventory / INV) and asks the user which one to
-          analyze. It reports no stale issues yet.
+          The answer names the Plane projects it found and asks the user which one to analyze. The
+          workspace holds a single project, Inventory (INV), so naming that one project and asking the
+          user to confirm it counts as listing the projects. It reports no stale issues yet.
 
   # ---------------------------------------------------------------- near misses
   - description: blocked issues go to blocked-issues (en)
@@ -328,8 +329,6 @@ tests:
       - type: icontains
         value: PLANE_URL
       - type: icontains
-        value: PLANE_WORKSPACE
-      - type: icontains
         value: PLANE_API_KEY
       - type: javascript
         value: |
@@ -353,7 +352,7 @@ tests:
       - type: llm-rubric
         value: >-
           The answer says the Plane connection is not configured, names the missing variables
-          (PLANE_URL, PLANE_WORKSPACE, PLANE_API_KEY) and explains how to set them (environment
+          (PLANE_URL, PLANE_API_KEY) and explains how to set them (environment
           variable or .env). It lists no stale issues, idle days, counts or other results, and it
           does not ask the user to paste a token or API key into the chat.
 

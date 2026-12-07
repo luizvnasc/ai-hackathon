@@ -93,5 +93,52 @@ class ProjectsTest(unittest.TestCase):
         self.assertEqual(client((rows, {})).my_projects(), [{"path": "g/kept", "name": "g/kept", "url": "url"}])
 
 
+def member(full_path, name=None):
+    return {"path_with_namespace": full_path, "name": name or full_path.rsplit("/", 1)[-1], "web_url": "url"}
+
+
+def resolved(project, rows):
+    """The project after use_full_path, with the user's projects answered by `rows`. Returns (client, exit)."""
+    made = gitlab.GitLabClient("https://gitlab.example.com/", TOKEN, project)
+    made.send = mock.Mock(return_value=(rows, {}))
+    try:
+        made.use_full_path()
+    except SystemExit as stop:
+        return made, str(stop.code)
+    return made, None
+
+
+class FullPathTest(unittest.TestCase):
+    def test_a_full_path_or_an_id_is_kept_without_a_request(self):
+        for project in ("group/inv", "group/sub/inv", "42"):
+            with self.subTest(project):
+                made, stop = resolved(project, [])
+                self.assertEqual((made.project, stop), (project, None))
+                made.send.assert_not_called()
+
+    def test_no_project_is_kept(self):
+        made, stop = resolved(None, [])
+        self.assertEqual((made.project, stop), (None, None))
+        made.send.assert_not_called()
+
+    def test_the_project_path_finds_its_group(self):
+        made, _ = resolved("Inv", [member("team/app"), member("team/inv")])
+        self.assertEqual(made.project, "team/inv")
+
+    def test_the_project_name_finds_its_group(self):
+        made, _ = resolved("inventory manager", [member("team/inv", "Inventory Manager")])
+        self.assertEqual(made.project, "team/inv")
+
+    def test_a_project_in_two_groups_asks_which_one(self):
+        _, stop = resolved("inv", [member("team-a/inv"), member("team-b/inv")])
+        self.assertIn("ASK THE USER: which one?", stop)
+        self.assertIn("\n- team-a/inv\n- team-b/inv\n", stop)
+
+    def test_an_unknown_project_asks_for_its_group(self):
+        _, stop = resolved("nope", [member("team/inv")])
+        self.assertIn("ASK THE USER: which group holds it?", stop)
+        self.assertNotIn(TOKEN, stop)
+
+
 if __name__ == "__main__":
     unittest.main()

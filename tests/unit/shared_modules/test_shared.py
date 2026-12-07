@@ -41,10 +41,18 @@ def defined_names(path):
 
 
 class RepositoryTest(unittest.TestCase):
-    def test_eight_tools_and_their_shared_modules(self):
-        self.assertEqual([path.stem for path in TOOLS], ["assign", "blocked", "commitment", "populate", "quality",
-                                                         "stability", "stale", "velocity"])
+    def test_eleven_tool_modules_and_their_shared_modules(self):
+        """burn serves two tools (sprint_burndown and sprint_burnup); kpis runs the others for kpi_report."""
+        self.assertEqual([path.stem for path in TOOLS], ["assign", "blocked", "burn", "commitment", "kpis", "populate",
+                                                         "quality", "setup", "stability", "stale", "velocity"])
         self.assertTrue(SHARED)
+
+    def test_every_tool_applies_the_team_rules_at_each_call(self):
+        """The label words are shared state: a call that skipped this would use the previous call's rules."""
+        for tool in TOOLS:
+            main = tool.read_text().split("\ndef main(", 1)[1]
+            applies = "apply_settings(" in main or "use_label_rules(" in main
+            self.assertTrue(applies, tool.name)
 
     def test_tools_do_not_redefine_shared_code(self):
         shared = set()

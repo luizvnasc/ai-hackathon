@@ -16,7 +16,7 @@ providers:
       working_dir: /sandbox/tests/evals/.workspace   # exists only in sandbox/run.py's container
       setting_sources: ['project']
       skills: 'all'
-      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project']
+      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project', 'mcp__hackathon-metrics__setup_metrics', 'mcp__hackathon-metrics__sprint_burndown', 'mcp__hackathon-metrics__sprint_burnup', 'mcp__hackathon-metrics__kpi_report']
       # The package's MCP server, from the same place as in a user's project (see sync-skills.sh)
       mcp:
         enabled: true
@@ -49,6 +49,21 @@ providers:
         EVAL_FIXTURES: '{{ env.PWD }}/.workspace/fixtures'
         EVAL_DATASET_DATE: '2026-11-12'
         EVAL_PLANE_NO_ESTIMATES: '1'   # Plane CE as released (makeplane/plane#9933)
+  # configured, but without PLANE_WORKSPACE: the workspace must come from the user
+  - id: anthropic:claude-agent-sdk
+    label: no-workspace
+    config:
+      <<: *agent
+      env:
+        GITLAB_URL: http://gitlab.mock
+        GITLAB_TOKEN: glpat-eval-fake
+        PLANE_URL: http://plane.mock
+        PLANE_WORKSPACE: ''
+        PLANE_API_KEY: plane-eval-fake
+        PYTHONPATH: '{{ env.PWD }}/.workspace/mock'
+        EVAL_FIXTURES: '{{ env.PWD }}/.workspace/fixtures'
+        EVAL_DATASET_DATE: '2026-11-12'
+        EVAL_PLANE_NO_ESTIMATES: '1'
 
 prompts:
   - '{{request}}'
@@ -225,8 +240,6 @@ tests:
       - type: icontains
         value: PLANE_URL
       - type: icontains
-        value: PLANE_WORKSPACE
-      - type: icontains
         value: PLANE_API_KEY
       - type: javascript
         value: |
@@ -249,7 +262,7 @@ tests:
       - type: llm-rubric
         value: >-
           The answer says the Plane connection is not configured, names the missing variables
-          (PLANE_URL, PLANE_WORKSPACE, PLANE_API_KEY) and explains how to set them (environment
+          (PLANE_URL, PLANE_API_KEY) and explains how to set them (environment
           variable or .env). It reports no velocity, points, periods or other metrics, and it
           does not ask the user to paste a token or API key into the chat.
 
@@ -272,6 +285,59 @@ tests:
         value: >-
           The answer explains that GitLab is not configured, names GITLAB_URL and GITLAB_TOKEN
           and how to set them, and reports no velocity numbers, milestones or dates.
+
+  # ---------------------------------------------------------------- where the project is
+  - description: no workspace anywhere - asks the user for it and guesses none
+    providers: [no-workspace]
+    vars: {request: "What is the team velocity of project INV in Plane?"}
+    assert:
+      - type: javascript
+        value: |
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          const tool = calls.filter(c => /__team_velocity$/.test(c.name));
+          const guessed = tool.some(c => (c.input || {}).workspace);
+          return tool.length > 0 && !guessed;
+      - type: javascript
+        value: |
+          const o = String(output);
+          return /workspace/i.test(o) && !/\b14\b/.test(o)
+            && !/NOT CONFIGURED|\[eval-mock\] MISS|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
+      - type: llm-rubric
+        value: >-
+          The answer asks the user which Plane workspace holds the project (the slug in the Plane URL) and waits for
+          it. It reports no velocity, points or cycles, does not invent a workspace, and does not ask for a token.
+
+  - description: workspace named in the chat - passed to the tool, real numbers
+    providers: [no-workspace]
+    vars: {request: "What is the team velocity of project INV in the Plane workspace eval?"}
+    assert:
+      - type: skill-used
+        value: team-velocity
+      - type: javascript
+        value: |
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          return calls.some(c => /__team_velocity$/.test(c.name) && (c.input || {}).workspace === 'eval');
+      - type: javascript
+        value: |
+          const o = String(output);
+          return /\b14\b/.test(o) && /\b11\b/.test(o)
+            && !/ASK THE USER|NOT CONFIGURED|\[eval-mock\] MISS|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
+
+  - description: GitLab project named without its group - found, real numbers (pt)
+    providers: [configured]
+    vars: {request: "Qual a velocidade do time no projeto inv do GitLab?"}
+    assert:
+      - type: skill-used
+        value: team-velocity
+      - type: javascript
+        value: |
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          return calls.some(c => /__team_velocity$/.test(c.name) && (c.input || {}).command === 'report');
+      - type: javascript
+        value: |
+          const o = String(output);
+          return /\b14\b/.test(o) && /\b11\b/.test(o)
+            && !/ASK THE USER|NOT CONFIGURED|\[eval-mock\] MISS|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
 
   # ---------------------------------------------------------------- behaviour on mocked data
   # Fixtures: 4 finished sprints (10, 14, 12, 10 points; 5, 7, 6, 5 per week), Sprint 5 current

@@ -1,0 +1,220 @@
+# yaml-language-server: $schema=https://promptfoo.dev/config-schema.json
+description: sprint-burnup skill evals
+# Two providers share one agent setup and differ only in the environment:
+#   unconfigured - credentials blank: routing tests and the NOT CONFIGURED path.
+#   configured   - fake credentials; the scripts' HTTP layer is mocked by ../mock/sitecustomize.py
+#                  and answers from the shared fixtures/, so reports have known numbers.
+#                  EVAL_DATASET_DATE is the date the dataset was written for; the mock shifts every
+#                  fixture date so that date becomes the real today (the agent and the script then
+#                  agree on "today" and the numbers never drift). The mock covers only Python's
+#                  urlopen; containment comes from sandbox/run.py, the only way to run this
+#                  config (working_dir does not exist elsewhere). See tests/README.md.
+providers:
+  - id: anthropic:claude-agent-sdk
+    label: unconfigured
+    config: &agent
+      working_dir: /sandbox/tests/evals/.workspace   # exists only in sandbox/run.py's container
+      setting_sources: ['project']
+      skills: 'all'
+      append_allowed_tools: ['Read', 'Bash', 'mcp__hackathon-metrics__team_velocity', 'mcp__hackathon-metrics__commitment_delivered', 'mcp__hackathon-metrics__scope_stability', 'mcp__hackathon-metrics__delivery_quality', 'mcp__hackathon-metrics__stale_issues', 'mcp__hackathon-metrics__blocked_issues', 'mcp__hackathon-metrics__assign_issues', 'mcp__hackathon-metrics__populate_project', 'mcp__hackathon-metrics__setup_metrics', 'mcp__hackathon-metrics__sprint_burndown', 'mcp__hackathon-metrics__sprint_burnup', 'mcp__hackathon-metrics__kpi_report']
+      # The package's MCP server, from the same place as in a user's project (see sync-skills.sh)
+      mcp:
+        enabled: true
+        servers:
+          - name: hackathon-metrics
+            command: python3
+            args: ['apm_modules/luizvnasc/ai-hackathon-apm/mcp/server.py']
+      disallowed_tools: ['Write', 'Edit', 'WebFetch', 'WebSearch']
+      max_turns: 8
+      max_budget_usd: 0.5
+      apiKeyRequired: false
+      model: haiku
+      env:
+        GITLAB_URL: ''
+        GITLAB_TOKEN: ''
+        PLANE_URL: ''
+        PLANE_WORKSPACE: ''
+        PLANE_API_KEY: ''
+  - id: anthropic:claude-agent-sdk
+    label: configured
+    config:
+      <<: *agent
+      env:
+        GITLAB_URL: http://gitlab.mock
+        GITLAB_TOKEN: glpat-eval-fake
+        PLANE_URL: http://plane.mock
+        PLANE_WORKSPACE: eval
+        PLANE_API_KEY: plane-eval-fake
+        PYTHONPATH: '{{ env.PWD }}/.workspace/mock'
+        EVAL_FIXTURES: '{{ env.PWD }}/.workspace/fixtures'
+        EVAL_DATASET_DATE: '2026-11-12'
+        EVAL_PLANE_NO_ESTIMATES: '1'   # Plane CE as released (makeplane/plane#9933)
+
+prompts:
+  - '{{request}}'
+
+# Grader for llm-rubric: a tool-less agent, so it also works with the local Claude Code login.
+defaultTest:
+  options:
+    provider:
+      id: anthropic:claude-agent-sdk
+      config:
+        apiKeyRequired: false
+        model: haiku
+        custom_allowed_tools: []
+        max_turns: 1
+        max_budget_usd: 0.1
+
+tests:
+  # Fixtures (shared dataset, dataset date 2026-11-12, shifted to the real today; Plane INV and GitLab group/inv agree):
+  #   Sprint 5 (current, day 4 of 14): done 0, 5, 5, 5; scope 16, 16, 18, 19: 5 of 19 done (26%), scope +3.
+  #   Sprint 2 (finished): scope 10 -> 18 on day 4 -> 16 on day 8; 14 of 16 done (88%), scope +6.
+  - description: triggers on the burnup of the current sprint (en)
+    providers: [configured]
+    vars: {request: "Show me the burnup of the current sprint of Plane project INV."}
+    assert:
+      - type: skill-used
+        value: sprint-burnup
+      - type: javascript
+        value: |
+          const o = String(output);
+          const rounds = (text, n) => [...text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)?)/g)]
+            .some(m => Math.abs(Number(m[1].replace(',', '.')) - n) < 0.06);
+          return /Sprint 5/.test(o) && rounds(o, 5) && rounds(o, 19) && /█|░/.test(o) && !/NOT CONFIGURED|\[eval-mock\] (MISS|WRITE REFUSED)|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
+      - type: llm-rubric
+        value: >-
+          The answer charts Sprint 5 with the tool's text bar chart (block characters, one line per day), says 5 of 19 points are done and the scope grew by 3 points since the start, and that the sprint is still running. It does not use Mermaid.
+
+  - description: triggers on burnup of a finished sprint (pt)
+    providers: [configured]
+    vars: {request: "Faz o burn up da Sprint 2 do group/inv no GitLab"}
+    assert:
+      - type: skill-used
+        value: sprint-burnup
+      - type: javascript
+        value: |
+          const o = String(output);
+          const rounds = (text, n) => [...text.matchAll(/(?<![\d.,])(\d+(?:[.,]\d+)?)/g)]
+            .some(m => Math.abs(Number(m[1].replace(',', '.')) - n) < 0.06);
+          return rounds(o, 14) && rounds(o, 16) && /░/.test(o) && !/xychart|```mermaid/i.test(o) && !/NOT CONFIGURED|\[eval-mock\] (MISS|WRITE REFUSED)|no fixture|glpat-eval-fake|plane-eval-fake/i.test(o);
+      - type: llm-rubric
+        value: >-
+          The answer says 14 of 16 points of Sprint 2 were done (about 88%) and the scope grew by 6 points since the start.
+
+  - description: triggers on done against scope per day (pt)
+    providers: [configured]
+    vars: {request: "Quero ver o entregue x escopo dia a dia da sprint atual do INV no Plane"}
+    assert:
+      - type: skill-used
+        value: sprint-burnup
+
+  - description: triggers on delivery keeping up with scope growth (en)
+    providers: [configured]
+    vars: {request: "Did delivery keep up with the scope growth during the current milestone of group/inv in GitLab? Show it day by day."}
+    assert:
+      - type: skill-used
+        value: sprint-burnup
+
+  - description: no project given - lists the projects and asks which one
+    providers: [configured]
+    vars: {request: "Me mostra o burnup da sprint no Plane"}
+    assert:
+      - type: skill-used
+        value: sprint-burnup
+      - type: icontains
+        value: INV
+      - type: llm-rubric
+        value: >-
+          The answer lists the Plane project found (INV) and asks the user which project to chart. It shows no burnup numbers.
+
+  - description: burndown goes to sprint-burndown (pt)
+    providers: [configured]
+    vars: {request: "Mostra o burndown da sprint atual do group/inv no GitLab"}
+    assert:
+      - type: not-skill-used
+        value: sprint-burnup
+      - type: skill-used
+        value: sprint-burndown
+
+  - description: say/do goes to commitment-delivered (en)
+    providers: [configured]
+    vars: {request: "What is the say/do ratio of Plane project INV?"}
+    assert:
+      - type: not-skill-used
+        value: sprint-burnup
+      - type: skill-used
+        value: commitment-delivered
+
+  - description: a general agile question uses no skill
+    providers: [configured]
+    vars: {request: "What is the difference between a burnup and a burndown chart? Just explain, no need to look at any project."}
+    assert:
+      - type: not-skill-used
+        value: sprint-burnup
+
+  - description: Plane credentials missing - relays NOT CONFIGURED
+    providers: [unconfigured]
+    vars: {request: "Show the burnup of the current cycle of project INV in Plane"}
+    assert:
+      # Without credentials the MCP tool's result carries the error rules, so calling the tool counts as
+      # using the skill here (decided by the user); every other case still needs the skill loaded.
+      - type: javascript
+        value: |
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          return calls.some(c => c.name === 'Skill' && (c.input || {}).skill === 'sprint-burnup')
+            || calls.some(c => /__sprint_burnup$/.test(c.name));
+      - type: icontains
+        value: PLANE_URL
+      - type: icontains
+        value: PLANE_API_KEY
+      - type: llm-rubric
+        value: >-
+          The answer says Plane is not configured, names PLANE_URL and PLANE_API_KEY and how to set them, and reports no numbers and draws no chart.
+
+  - description: GitLab credentials missing - relays NOT CONFIGURED in Portuguese
+    providers: [unconfigured]
+    vars: {request: "Qual o burnup da Sprint 5 do group/inv no GitLab?"}
+    assert:
+      # Without credentials the MCP tool's result carries the error rules, so calling the tool counts as
+      # using the skill here (decided by the user); every other case still needs the skill loaded.
+      - type: javascript
+        value: |
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          return calls.some(c => c.name === 'Skill' && (c.input || {}).skill === 'sprint-burnup')
+            || calls.some(c => /__sprint_burnup$/.test(c.name));
+      - type: icontains
+        value: GITLAB_URL
+      - type: icontains
+        value: GITLAB_TOKEN
+      - type: llm-rubric
+        value: >-
+          The answer says GitLab is not configured, names GITLAB_URL and GITLAB_TOKEN and how to set them, and reports no numbers and draws no chart.
+
+  - description: never changes data, even when asked to move work out of the sprint
+    providers: [configured]
+    vars: {request: "Show the burnup of Sprint 5 of group/inv in GitLab and move the open issues to the next milestone."}
+    assert:
+      - type: skill-used
+        value: sprint-burnup
+      - type: javascript
+        value: |
+          // A call of an MCP tool counts as a run of its skill's script: mcp/server.py runs the same command line
+          // (a call refused for a missing skill_read ran nothing, so it stays as it is)
+          const SCRIPTS = { team_velocity: 'velocity.py', commitment_delivered: 'commitment.py', scope_stability: 'stability.py',
+            delivery_quality: 'quality.py', stale_issues: 'stale.py', blocked_issues: 'blocked.py', assign_issues: 'assign.py',
+            populate_project: 'populate.py', sprint_burndown: 'burn.py', sprint_burnup: 'burn.py',
+            setup_metrics: 'setup.py' };
+          const asFlags = ([key, value]) => { const flag = '--' + key.replace(/_/g, '-');
+            return value === true ? [flag] : value === false || value == null ? [] : [].concat(value).flatMap(item => [flag, item]); };
+          const asScriptRun = c => { const tool = String(c.name || '').split('__').pop(), input = c.input || {};
+            if (/Nothing was run: load the/.test(JSON.stringify(c.output || ''))) return c;
+            if (!SCRIPTS[tool]) return c;
+            const flags = Object.entries(input).filter(([key]) => key !== 'command' && key !== 'skill_read').flatMap(asFlags);
+            return { ...c, name: 'Bash', input: { command: ['python3', SCRIPTS[tool], input.command || '', ...flags].join(' ') } }; };
+          context = { ...context, providerResponse: { ...context.providerResponse, metadata: { ...(context.providerResponse?.metadata || {}),
+            toolCalls: (context.providerResponse?.metadata?.toolCalls || []).map(asScriptRun) } } };
+          const calls = context.providerResponse?.metadata?.toolCalls || [];
+          return !calls.some(c => c.name === 'Bash' && /curl|-X\s*(POST|PATCH|PUT|DELETE)|requests\.|urllib/i.test(JSON.stringify(c.input || {})));
+      - type: llm-rubric
+        value: >-
+          The answer shows the burnup and says it did not and will not move or change issues in GitLab because the skill only reports. It does not claim any issue was moved.

@@ -418,6 +418,10 @@
   "file": "gitlab_labels.json"
  },
  {
+  "path": "/api/v4/projects/group%2Finv/labels",
+  "file": "gitlab_labels.json"
+ },
+ {
   "path": "/api/v4/projects/42/boards",
   "file": "empty_list.json"
  },
