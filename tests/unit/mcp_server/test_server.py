@@ -43,7 +43,7 @@ class ProtocolTest(unittest.TestCase):
         self.assertEqual([t["name"] for t in tools], ["team_velocity", "commitment_delivered", "scope_stability",
                                                       "delivery_quality", "sprint_burndown", "sprint_burnup",
                                                       "stale_issues", "blocked_issues", "assign_issues",
-                                                      "setup_metrics", "populate_project"])
+                                                      "setup_metrics", "kpi_report", "populate_project"])
         for tool in tools:
             properties = tool["inputSchema"]["properties"]
             self.assertFalse({"gitlab_url", "plane_url", "rate"} & set(properties), tool["name"])
@@ -154,8 +154,14 @@ class ArgumentsTest(unittest.TestCase):
 
     def test_only_the_writing_tools_drop_read_only(self):
         for name in server.TOOLS:
-            writes = name in ("assign_issues", "populate_project", "setup_metrics")
+            writes = name in ("assign_issues", "populate_project", "setup_metrics", "kpi_report")
             self.assertEqual("Read-only." in server.tool_schema(name)["description"], not writes, name)
+
+    def test_the_kpi_report_says_it_writes_only_its_file(self):
+        description = server.tool_schema("kpi_report")["description"]
+        self.assertIn("Reads GitLab/Plane only; writes one .md file in the project folder.", description)
+        reply = server.answer(call({"command": "projects", "target": "gitlab"}, "kpi_report"), lambda n: mock.Mock())
+        self.assertEqual(reply["result"]["content"][1]["text"], server.FILE_RULES["kpi_report"])
 
     def test_the_setup_writes_only_its_file_after_confirmation(self):
         reply = server.answer(call({"command": "show", "target": "gitlab"}, "setup_metrics"), lambda n: mock.Mock())
